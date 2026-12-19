@@ -2091,7 +2091,11 @@
      이미지(업로드)·링크·새창·사용토글·순서 + 자동/수동·간격.
      데이터: banner_data(payload={mode,interval,items:[{image(PC),imageMobile,link,newTab,enabled}]}), 이미지: Storage banner-assets.
      배너는 PC·모바일 SET — image=PC, imageMobile=모바일. 손님 렌탈 페이지가 뷰포트에 맞춰 적용. */
+  /* 모델별 탭(2026-12-19): payload.tabs=[{id,name}], items[].tab=탭 id. 탭은 관리자 정리용 —
+     손님 화면은 지금처럼 enabled 배너 전부를 items 순서로 슬라이드(저장 시 탭 순서대로 정렬).
+     제한: 탭마다 등록 BN_MAX개, 손님 화면 동시 노출(enabled) 합계 BN_MAX개. */
   const BN_MAX = 10;
+  let bnTab = null;           // 지금 보고 있는 탭 id
   let bnData = null;          // 편집 중 상태
   let bnBound = false;        // 리스너 1회 바인딩 (saveBanners/addBannerSet 가 bnShop 참조 → 샵 바뀌어도 유효)
   let bnShop = 'rental';      // 현재 편집 대상 샵 (rental|phone|internet)
@@ -2132,6 +2136,8 @@
       if (!Array.isArray(bnData.items)) bnData.items = [];
       bnData.mode = (bnData.mode === 'manual') ? 'manual' : 'auto';
       if (!(bnData.interval > 0)) bnData.interval = 5;
+      normalizeBnTabs();
+      bnTab = bnData.tabs[0].id;
       bnLoadedShop = bnShop;
     }
     applyBnSettingsToUI();
@@ -2150,27 +2156,85 @@
     const row = document.getElementById('bn-interval-row');
     if (row) row.style.display = (bnData.mode === 'auto') ? '' : 'none';
   }
+  // 탭 정리: 탭 없으면 '기본' 하나, 모르는 탭을 가리키는 배너는 첫 탭으로
+  function normalizeBnTabs(){
+    if (!Array.isArray(bnData.tabs)) bnData.tabs = [];
+    bnData.tabs = bnData.tabs.filter(t => t && t.id).map(t => ({ id:String(t.id), name:String(t.name||'').trim() || '이름 없음' }));
+    if (!bnData.tabs.length) bnData.tabs = [{ id:'t_default', name:'기본' }];
+    const ids = new Set(bnData.tabs.map(t => t.id));
+    bnData.items.forEach(it => { if (!ids.has(it.tab)) it.tab = bnData.tabs[0].id; });
+  }
+  function bnTabItems(tabId){ return bnData.items.map((it,i) => ({ it, i })).filter(x => x.it.tab === tabId); }
+  function bnLiveCount(){ return bnData.items.filter(it => it.enabled !== false && (it.image || it.imageMobile)).length; }
+  function renderBnTabs(){
+    const bar = document.getElementById('adm-bn-tabs');
+    if (!bar) return;
+    if (!bnData.tabs.some(t => t.id === bnTab)) bnTab = bnData.tabs[0].id;
+    const live = bnLiveCount();
+    bar.innerHTML = bnData.tabs.map(t => {
+      const its = bnData.items.filter(it => it.tab === t.id);
+      const on = its.filter(it => it.enabled !== false).length;
+      return `<button type="button" class="adm-bn-tab${t.id===bnTab?' on':''}" data-tab="${escape(t.id)}">${escape(t.name)}<span class="cnt">${on}/${its.length}</span></button>`;
+    }).join('') + `<div class="adm-bn-tabtools">
+        <span class="adm-bn-live${live>BN_MAX?' over':''}">손님 화면 노출 <b>${live}</b>/${BN_MAX}</span>
+        <button type="button" data-bt="add">+ 탭 추가</button>
+        <button type="button" data-bt="rename">이름 바꾸기</button>
+        <button type="button" data-bt="del">탭 삭제</button>
+      </div>`;
+    bar.querySelectorAll('.adm-bn-tab').forEach(b => b.addEventListener('click', () => { syncBannersFromDom(); bnTab = b.dataset.tab; renderBanners(); }));
+    bar.querySelectorAll('[data-bt]').forEach(b => b.addEventListener('click', () => bnTabAction(b.dataset.bt)));
+  }
+  function bnTabAction(act){
+    syncBannersFromDom();
+    const cur = bnData.tabs.find(t => t.id === bnTab);
+    if (act === 'add'){
+      const name = (prompt('새 탭 이름 (예: 갤럭시 S26, 아이폰17, 연말 행사)') || '').trim();
+      if (!name) return;
+      if (bnData.tabs.some(t => t.name === name)){ alert('같은 이름의 탭이 이미 있어요.'); return; }
+      const id = 't_' + Date.now().toString(36);
+      bnData.tabs.push({ id, name }); bnTab = id;
+    } else if (act === 'rename'){
+      if (!cur) return;
+      const name = (prompt('탭 이름', cur.name) || '').trim();
+      if (!name || name === cur.name) return;
+      if (bnData.tabs.some(t => t.name === name)){ alert('같은 이름의 탭이 이미 있어요.'); return; }
+      cur.name = name;
+    } else if (act === 'del'){
+      if (!cur) return;
+      if (bnData.tabs.length <= 1){ alert('탭이 하나뿐이라 지울 수 없어요.'); return; }
+      const n = bnTabItems(cur.id).length;
+      if (n){ alert(`'${cur.name}' 탭에 배너가 ${n}개 있어요. 배너를 지우거나 다른 탭으로 옮긴 뒤 지워 주세요.`); return; }
+      if (!confirm(`'${cur.name}' 탭을 지울까요?`)) return;
+      bnData.tabs = bnData.tabs.filter(t => t.id !== cur.id); bnTab = bnData.tabs[0].id;
+    }
+    renderBanners();
+    admToast('저장을 눌러야 반영돼요.');
+  }
   function renderBanners(){
     const wrap = document.getElementById('adm-bn-list');
     if (!wrap) return;
-    if (!bnData.items.length){
-      wrap.innerHTML = '<p class="adm-empty">등록된 배너가 없어요. 아래 ‘+ 배너 추가’를 눌러 PC·모바일 이미지를 등록하세요.</p>';
+    normalizeBnTabs();
+    renderBnTabs();
+    const rows = bnTabItems(bnTab);
+    if (!rows.length){
+      wrap.innerHTML = '<p class="adm-empty">이 탭에 등록된 배너가 없어요. 아래 ‘+ 배너 추가’를 눌러 PC·모바일 이미지를 등록하세요.</p>';
     } else {
       const slot = (it, i, key, label) => {
         const url = key === 'mobile' ? it.imageMobile : it.image;
-        const dim = key === 'mobile' ? '750×234' : '1280×400';
+        const dim = key === 'mobile' ? '750×375' : '1280×400';
         return `<label class="adm-bn-slot ${key}">
             <span class="adm-bn-slot-lbl">${label} <em class="adm-bn-dim">${dim}</em></span>
             <div class="adm-bn-thumb ${key}${url?'':' empty'}${it.enabled===false?' off':''}">${url?`<img src="${escape(url)}" alt=""><button type="button" class="adm-bn-zoom" data-zoom="${escape(url)}" title="크게 보기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg></button>`:`<span class="adm-bn-plus">＋ 이미지 업로드<br><small>${dim} 권장</small></span>`}</div>
             <input type="file" accept="image/*" class="adm-bn-upfile" data-idx="${i}" data-slot="${key}" hidden>
           </label>`;
       };
-      wrap.innerHTML = bnData.items.map((it,i) => `
+      const tabOpts = it => bnData.tabs.map(t => `<option value="${escape(t.id)}"${t.id===it.tab?' selected':''}>${escape(t.name)}</option>`).join('');
+      wrap.innerHTML = rows.map(({ it, i }, k) => `
         <div class="adm-bn-row" data-idx="${i}">
           <div class="adm-bn-order">
-            <button class="adm-bn-up" data-idx="${i}" type="button" title="위로" ${i===0?'disabled':''}>▲</button>
-            <span class="adm-bn-num">${i+1}</span>
-            <button class="adm-bn-down" data-idx="${i}" type="button" title="아래로" ${i===bnData.items.length-1?'disabled':''}>▼</button>
+            <button class="adm-bn-up" data-idx="${i}" type="button" title="위로" ${k===0?'disabled':''}>▲</button>
+            <span class="adm-bn-num">${k+1}</span>
+            <button class="adm-bn-down" data-idx="${i}" type="button" title="아래로" ${k===rows.length-1?'disabled':''}>▼</button>
           </div>
           <div class="adm-bn-slots">
             ${slot(it, i, 'pc', 'PC')}
@@ -2180,6 +2244,7 @@
             <label class="adm-bn-check"><input type="checkbox" class="adm-bn-enabled" data-idx="${i}" ${it.enabled!==false?'checked':''}> 이 배너 사용</label>
             <input type="url" class="adm-input adm-bn-link" data-idx="${i}" value="${escape(it.link||'')}" placeholder="클릭 시 이동할 링크 (비우면 클릭 안 됨)">
             <label class="adm-bn-check"><input type="checkbox" class="adm-bn-newtab" data-idx="${i}" ${it.newTab?'checked':''}> 새 창으로 열기</label>
+            ${bnData.tabs.length > 1 ? `<label class="adm-bn-movetab">탭 이동 <select class="adm-bn-tabsel" data-idx="${i}">${tabOpts(it)}</select></label>` : ''}
           </div>
           <button class="adm-btn adm-btn-danger adm-bn-del" data-idx="${i}" type="button">삭제</button>
         </div>`).join('');
@@ -2191,6 +2256,25 @@
       syncBannersFromDom();
       bnData.items.splice(Number(b.dataset.idx), 1);
       renderBanners();
+    }));
+    // 사용 체크 — 손님 화면 동시 노출 합계 BN_MAX 초과 막기
+    wrap.querySelectorAll('.adm-bn-enabled').forEach(c => c.addEventListener('change', () => {
+      syncBannersFromDom();
+      if (c.checked && bnLiveCount() > BN_MAX){
+        c.checked = false; syncBannersFromDom();
+        alert(`손님 화면에는 최대 ${BN_MAX}개까지 노출돼요. 다른 탭의 배너 사용을 먼저 끄세요.`);
+      }
+      renderBnTabs();
+    }));
+    // 탭 이동 — 옮길 탭이 이미 BN_MAX개면 막음
+    wrap.querySelectorAll('.adm-bn-tabsel').forEach(s => s.addEventListener('change', () => {
+      syncBannersFromDom();
+      const i = Number(s.dataset.idx), to = s.value;
+      if (!bnData.items[i]) return;
+      if (bnTabItems(to).length >= BN_MAX){ alert(`그 탭은 이미 ${BN_MAX}개라 옮길 수 없어요.`); renderBanners(); return; }
+      bnData.items[i].tab = to;
+      renderBanners();
+      admToast('옮겼어요. 저장을 눌러야 반영돼요.');
     }));
     wrap.querySelectorAll('.adm-bn-upfile').forEach(inp => inp.addEventListener('change', e => {
       const f = e.target.files && e.target.files[0]; e.target.value = '';
@@ -2220,20 +2304,24 @@
     document.querySelectorAll('.adm-bn-newtab').forEach(c => { const i=Number(c.dataset.idx); if (bnData.items[i]) bnData.items[i].newTab = c.checked; });
     document.querySelectorAll('.adm-bn-link').forEach(c => { const i=Number(c.dataset.idx); if (bnData.items[i]) bnData.items[i].link = c.value.trim(); });
   }
+  // 같은 탭 안에서 위/아래 — 같은 탭의 바로 앞/뒤 배너와 자리 바꿈
   function moveBanner(i, dir){
     syncBannersFromDom();
-    const j = i + dir;
-    if (j < 0 || j >= bnData.items.length) return;
+    const idxs = bnTabItems(bnData.items[i] && bnData.items[i].tab).map(x => x.i);
+    const k = idxs.indexOf(i), j = idxs[k + dir];
+    if (k < 0 || j === undefined) return;
     const t = bnData.items[i]; bnData.items[i] = bnData.items[j]; bnData.items[j] = t;
     renderBanners();
   }
-  // + 배너 추가 — 빈 SET 행 생성 (PC·모바일 슬롯에 각각 업로드)
+  // + 배너 추가 — 지금 탭에 빈 SET 행 생성 (PC·모바일 슬롯에 각각 업로드)
   function addBannerSet(){
-    if (bnData.items.length >= BN_MAX){ alert(`배너는 최대 ${BN_MAX}개까지 등록할 수 있어요.`); return; }
     syncBannersFromDom();
-    bnData.items.push({ image:'', imageMobile:'', link:'', newTab:false, enabled:true });
+    if (bnTabItems(bnTab).length >= BN_MAX){ alert(`한 탭에는 배너를 최대 ${BN_MAX}개까지 등록할 수 있어요.`); return; }
+    // 새 배너는 손님 화면 노출 한도가 남았을 때만 '사용' 켜진 채로
+    const en = bnLiveCount() < BN_MAX;
+    bnData.items.push({ image:'', imageMobile:'', link:'', newTab:false, enabled:en, tab:bnTab });
     renderBanners();
-    admToast('빈 배너가 추가됐어요. PC·모바일 이미지를 올리고 저장하세요.');
+    admToast(en ? '빈 배너가 추가됐어요. PC·모바일 이미지를 올리고 저장하세요.' : `빈 배너가 추가됐어요. 손님 화면 노출이 ${BN_MAX}개라 '사용'은 꺼 둔 상태예요.`);
   }
   // 슬롯(pc|mobile) 이미지 업로드 → 해당 배너의 image / imageMobile 설정
   async function upBannerSlot(idx, slot, file){
@@ -2251,11 +2339,17 @@
   }
   async function saveBanners(){
     syncBannersFromDom();
+    normalizeBnTabs();
+    if (bnLiveCount() > BN_MAX){ alert(`손님 화면 노출(사용 체크)은 최대 ${BN_MAX}개예요. 지금 ${bnLiveCount()}개라 몇 개를 꺼 주세요.`); return; }
+    // 손님 슬라이드 순서 = 탭 순서 → 탭 안 순서 (탭 안 순서는 그대로 유지)
+    const tabOrder = new Map(bnData.tabs.map((t,k) => [t.id, k]));
+    const sorted = bnData.items.map((it,i) => ({ it, i })).sort((a,b) => (tabOrder.get(a.it.tab) - tabOrder.get(b.it.tab)) || (a.i - b.i)).map(x => x.it);
     const payload = {
       mode: bnData.mode === 'manual' ? 'manual' : 'auto',
       interval: Math.max(1, Math.min(60, parseInt(bnData.interval,10)||5)),
-      items: bnData.items
-        .map(it => ({ image: it.image || '', imageMobile: it.imageMobile || '', link:(it.link||'').trim(), newTab: !!it.newTab, enabled: it.enabled !== false }))
+      tabs: bnData.tabs.map(t => ({ id:t.id, name:t.name })),
+      items: sorted
+        .map(it => ({ image: it.image || '', imageMobile: it.imageMobile || '', link:(it.link||'').trim(), newTab: !!it.newTab, enabled: it.enabled !== false, tab: it.tab }))
         .filter(it => it.image || it.imageMobile),   // PC·모바일 중 최소 한 장
     };
     const btns = ['bn-save', 'bn-save-top'].map(id => document.getElementById(id)).filter(Boolean);

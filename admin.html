@@ -56,6 +56,20 @@ html[data-preload-shop] body { visibility:hidden; }
 .ph-carrier-tab{padding:9px 18px;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--ink-3);font-weight:600;font-size:13px;cursor:pointer;font-family:inherit;margin-bottom:-1px;transition:color .15s;}
 .ph-carrier-tab:hover{color:var(--ink-1);}
 .ph-carrier-tab.on{color:var(--primary);border-bottom-color:var(--primary);}
+.adm-bn-tabbar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--line);margin:4px 0 14px;}
+.adm-bn-tab{padding:9px 14px;background:transparent;border:0;border-bottom:2px solid transparent;color:var(--ink-3);font-weight:600;font-size:13px;cursor:pointer;font-family:inherit;margin-bottom:-1px;}
+.adm-bn-tab:hover{color:var(--ink-1);}
+.adm-bn-tab.on{color:var(--primary);border-bottom-color:var(--primary);}
+.adm-bn-tab .cnt{margin-left:5px;font-size:11px;font-weight:600;color:var(--ink-3);}
+.adm-bn-tab.on .cnt{color:var(--primary);}
+.adm-bn-tabtools{margin-left:auto;display:flex;gap:6px;align-items:center;padding-bottom:6px;}
+.adm-bn-tabtools button{padding:5px 10px;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:7px;cursor:pointer;font-family:inherit;color:var(--ink-2);}
+.adm-bn-tabtools button:hover{border-color:var(--ink-3);}
+.adm-bn-live{font-size:12px;color:var(--ink-3);margin-right:6px;}
+.adm-bn-live b{color:var(--ink-1);}
+.adm-bn-live.over b{color:var(--primary);}
+.adm-bn-movetab{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-3);}
+.adm-bn-movetab select{padding:4px 6px;font-size:12px;border:1px solid var(--line);border-radius:6px;font-family:inherit;background:#fff;}
 .ph-cpane{display:none;}
 .ph-cpane.on{display:block;}
 /* 카드 */
@@ -1054,7 +1068,7 @@ html[data-preload-shop] body { visibility:hidden; }
 
   <!-- ===== 배너/슬라이드 관리 패널 ===== -->
   <section class="adm-panel" data-panel="banner" hidden>
-    <p class="adm-panel-hint">권장 사이즈 — PC <strong>1280 × 400 px (16:5 비율)</strong> · 모바일 <strong>750 × 375 px (2:1 비율)</strong> · 다른 크기도 등록되지만 이 비율 영역에 맞춰 표시돼요 · 최대 <strong>10개</strong></p>
+    <p class="adm-panel-hint">권장 사이즈 — PC <strong>1280 × 400 px (16:5 비율)</strong> · 모바일 <strong>750 × 375 px (2:1 비율)</strong> · 다른 크기도 등록되지만 이 비율 영역에 맞춰 표시돼요 · 탭마다 최대 <strong>10개</strong> 등록 · 손님 화면에는 <strong>사용 체크된 배너 최대 10개</strong>가 탭 순서대로 돌아가요</p>
 
     <!-- 슬라이드 동작 설정 -->
     <div class="adm-bn-settings">
@@ -1073,6 +1087,9 @@ html[data-preload-shop] body { visibility:hidden; }
     <div class="adm-bn-actions adm-bn-actions-top">
       <button class="adm-btn adm-btn-primary" id="bn-save-top">저장</button>
     </div>
+
+    <!-- 모델별 탭 (관리자 정리용 — 손님 화면은 체크된 배너 전부가 탭 순서대로 슬라이드) -->
+    <div class="adm-bn-tabbar" id="adm-bn-tabs"></div>
 
     <!-- 배너 목록 (세로) -->
     <div class="adm-bn-list" id="adm-bn-list"></div>
