@@ -2429,23 +2429,32 @@ html[data-preload-shop] body { visibility:hidden; }
     var prevVis=m.visible,prevOv=phData.overrides[id];
     m.visible=true;phData.overrides[id]=true;
     try{
-      if(prevVis===false){var r1=await sb().from('mobileshop_models').update({visible:true}).eq('id',id);if(r1.error)throw r1.error;}
+      if(prevVis===false){var r1=await sb().from('mobileshop_models').update({visible:true}).eq('id',id).select('id');if(r1.error)throw r1.error;if(!(r1.data||[]).length)throw new Error('본부 노출 권한 없음(다시 로그인)');}
       if(prevOv===false){var _sid=await phStoreId();var r2=await sb().from('mobileshop_model_overrides').upsert({store_id:_sid,model_id:id,shop_visible:true,updated_at:new Date().toISOString()},{onConflict:'store_id,model_id'});if(r2.error)throw r2.error;}
       phRenderProducts(m.carrier);phoSavedFlash();
     }catch(err){m.visible=prevVis;if(prevOv===undefined)delete phData.overrides[id];else phData.overrides[id]=prevOv;phRenderProducts(m.carrier);phProdStatus('저장 실패: '+(err.message||err),true);}
   }
   // 한 폰 노출 켜기/끄기 — 끄기=모든 용량, 켜기=본부 노출 중인 용량만(본부 숨김 용량은 용량 버튼으로 따로)
+  // 단, 모든 용량이 본부 숨김(갓 들어온 신모델)이면 켜기=전 용량 본부 노출까지 켬(예전엔 아무것도 저장 안 되던 문제)
   async function phProdFamToggle(repId){
     var all=phFamOf(repId);if(!all.length)return;
     var next=!all.some(phCapOn);
     var mem=next?all.filter(function(m){return m.visible!==false;}):all;
+    var hqOn=[];
+    if(next&&!mem.length){mem=all;hqOn=all.slice();}
     var prev={};mem.forEach(function(m){prev[m.id]=phData.overrides[m.id];phData.overrides[m.id]=next;});
+    var prevVis={};hqOn.forEach(function(m){prevVis[m.id]=m.visible;m.visible=true;});
     try{
+      if(hqOn.length){
+        var r1=await sb().from('mobileshop_models').update({visible:true}).in('id',hqOn.map(function(m){return m.id;})).select('id');
+        if(r1.error)throw r1.error;
+        if((r1.data||[]).length!==hqOn.length)throw new Error('본부 노출 권한 없음(다시 로그인)');
+      }
       var _sid=await phStoreId();
       var res=await sb().from('mobileshop_model_overrides').upsert(mem.map(function(m){return{store_id:_sid,model_id:m.id,shop_visible:next,updated_at:new Date().toISOString()};}),{onConflict:'store_id,model_id'});
       if(res.error)throw res.error;
       phRenderProducts(mem[0].carrier);phoSavedFlash();
-    }catch(err){Object.keys(prev).forEach(function(id){if(prev[id]===undefined)delete phData.overrides[id];else phData.overrides[id]=prev[id];});phRenderProducts(mem[0].carrier);phProdStatus('저장 실패: '+(err.message||err),true);}
+    }catch(err){Object.keys(prev).forEach(function(id){if(prev[id]===undefined)delete phData.overrides[id];else phData.overrides[id]=prev[id];});hqOn.forEach(function(m){m.visible=prevVis[m.id];});phRenderProducts(mem[0].carrier);phProdStatus('저장 실패: '+(err.message||err),true);}
   }
   function phRenderProducts(carrier){
     var wrap=document.querySelector('[data-ph-prod-list="'+carrier+'"]');if(!wrap)return;
